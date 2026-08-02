@@ -1,0 +1,51 @@
+name: Build BlockIntents
+
+on:
+  workflow_dispatch:      # manual trigger
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+
+jobs:
+  build:
+    runs-on: macos-15        # macOS 15 + Xcode (current iOS SDK preinstalled)
+    # Larger runners need GitHub Pro; keep the free macOS-15 runner by default.
+    # runs-on: [ self-hosted ]  # optional, if you'd rather use your own Mac
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_16.2.app 2>/dev/null \
+            || xcode-select --print-path \
+            || true
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --find clang
+
+      - name: Build BlockIntents.dylib
+        run: |
+          make clean
+          make ARCHS="arm64"
+
+      - name: Verify the dylib
+        run: |
+          file build/BlockIntents.dylib
+          otool -l build/BlockIntents.dylib | grep -A3 "install_name" | head
+          echo "Signing info (must be absent for injection):"
+          codesign -dv build/BlockIntents.dylib 2>&1 || echo "not signed (ok)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlockIntents.dylib
+          path: build/BlockIntents.dylib
+
+      # On a tag like v1.0.0, also publish a GitHub Release with the dylib.
+      - name: Create/Update Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/BlockIntents.dylib
+          generate_release_notes: true
