@@ -29,6 +29,34 @@
 #include "fishhook/fishhook.h"
 
 // ---------------------------------------------------------------------------
+//  Private SPI declarations
+//
+//  SecTask / SecTaskCopyValueForEntitlement* are *private* Security-framework
+//  APIs: they are NOT part of the public iOS SDK headers, so we declare them
+//  here ourselves. The functions are resolved at runtime from the Security
+//  framework (which is present on every device), so no link-time symbols are
+//  required.
+// ---------------------------------------------------------------------------
+
+typedef struct __SecTask SecTask;
+typedef struct __SecTask *SecTaskRef;
+
+// The legacy API (macOS <=11 / iOS <=14). On newer OSes it simply forwards to
+// the WithError variant.
+extern CFTypeRef SecTaskCopyValueForEntitlement(
+    SecTaskRef task,
+    CFStringRef entitlement,
+    CFErrorRef *optionalErr)
+    __attribute__((weak_import));
+
+// The modern API (macOS 12+ / iOS 15+).
+extern CFTypeRef SecTaskCopyValueForEntitlementWithError(
+    SecTaskRef task,
+    CFStringRef entitlement,
+    CFErrorRef *error)
+    __attribute__((weak_import));
+
+// ---------------------------------------------------------------------------
 //  Forward declarations for the real (rebound) function pointers
 // ---------------------------------------------------------------------------
 
