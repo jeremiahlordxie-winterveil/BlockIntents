@@ -1,8 +1,9 @@
 # ---------------------------------------------------------------------------
 #  Makefile — BlockIntents
 #
-#  Builds BlockIntents.dylib, a LiveContainer-injectable tweak that hides the
-#  `com.apple.developer.siri` entitlement from WeChat to avoid a launch crash.
+#  Builds BlockIntents.dylib, a LiveContainer-injectable tweak that stops
+#  WeChat from crashing when it touches SiriKit classes (INPreferences /
+#  INVocabulary) whose entitlement a personal certificate does not include.
 #
 #  Requires Xcode / Command Line Tools with an iOS SDK (macOS host).
 #  Usage:
@@ -16,8 +17,6 @@ CC   ?= $(shell xcrun --find clang)
 SDK  ?= $(shell xcrun --sdk iphoneos --show-sdk-path)
 
 # Target architectures. arm64 covers all modern iPhones run by LiveContainer.
-# arm64e (A12+) requires the special arm64e toolchain; add it only if the
-# workflow runner supports it.
 ARCHS ?= arm64
 
 # Minimum iOS deployment target. Kept low so the tweak loads on most devices.
@@ -28,7 +27,8 @@ TARGET    = BlockIntents.dylib
 BUILD_DIR = build
 
 OBJ_DIR   = $(BUILD_DIR)/objs
-objs      = $(OBJ_DIR)/fishhook/fishhook.o $(OBJ_DIR)/BlockIntents.o
+SRC       = BlockIntents.m
+OBJ       = $(OBJ_DIR)/BlockIntents.o
 
 ARCH_FLAGS = $(foreach arch,$(ARCHS),-arch $(arch))
 
@@ -44,22 +44,20 @@ CFLAGS  += $(ARCH_FLAGS)
 LDFLAGS  = $(ARCH_FLAGS)
 LDFLAGS += -isysroot $(SDK)
 LDFLAGS += -dynamiclib -install_name @rpath/$(TARGET)
-LDFLAGS += -framework Security -framework CoreFoundation -framework Foundation
-LDFLAGS += -dead_strip -lc++
+# Foundation provides the Objective-C runtime functions we use (objc_getClass,
+# method_exchangeImplementations, …).  We deliberately do NOT link Intents.
+LDFLAGS += -framework Foundation -fobjc-arc
+LDFLAGS += -dead_strip
 
 .PHONY: all clean
 
 all: $(BUILD_DIR)/$(TARGET)
 
-$(OBJ_DIR)/fishhook/%.o: fishhook/%.c
+$(OBJ_DIR)/%.o: %.m
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/%.o: %.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(BUILD_DIR)/$(TARGET): $(objs)
+$(BUILD_DIR)/$(TARGET): $(OBJ)
 	$(CC) $(LDFLAGS) $^ -o $@
 	@echo ""
 	@echo "Built: $@"
