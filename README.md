@@ -1,41 +1,41 @@
 # BlockIntents
 
-A tiny injectable **iOS dylib** that stops WeChat (and similar apps) from
-crashing when they use SiriKit classes inside
-[LiveContainer](https://github.com/LiveContainer) with a personal developer
-certificate.
+A tiny injectable **iOS dylib** that **completely blocks the Intents framework**
+for apps running inside [LiveContainer](https://github.com/LiveContainer) with
+a personal developer certificate.
 
 ## Problem
 
-WeChat touches SiriKit classes such as `INPreferences` / `INVocabulary` at
-startup. Using those classes **requires** the `com.apple.developer.siri`
-entitlement, which is only granted to apps signed by a paid Apple Developer
-Program account. A free/personal certificate does not include it, so the iOS
-`Intents` framework throws an Objective-C exception (`objc_exception_throw`)
-the instant the class is used, and the app crashes before the UI appears:
+Apps like WeChat use SiriKit classes (`INPreferences`, `INVocabulary`, and many
+others) at launch. Those classes live in `Intents.framework` and require the
+`com.apple.developer.siri` entitlement — which a free/personal certificate does
+not grant. As soon as the app touches any SiriKit class, the framework throws
+an Objective-C exception and the app crashes:
 
 ```
 Use of the class <INPreferences: 0x…> from an app requires the entitlement
 com.apple.developer.siri. Did you enable the Siri capability in your Xcode project?
 ```
 
-> Note: this crash is **not** a `SecTaskCopyValueForEntitlement` lookup — the
-> Intents framework asserts the entitlement directly inside the class. A v1 of
-> this tweak that hooked that SPI did **not** prevent the crash; the working
-> approach is the Method-Swizzling described below.
+Earlier attempts hooked individual selectors or `SecTaskCopyValueForEntitlement`,
+but Intents has many entry points and can assert the entitlement directly inside
+its classes, so those approaches kept leaking crashes.
 
 ## Solution
 
-`BlockIntents.dylib` uses **Objective-C Method Swizzling** to replace the
-SiriKit entry points that WeChat calls (`sharedPreferences`,
-`sharedVocabulary`, `siriAuthorizationStatus`, `init`, …) with safe stub
-implementations that return `nil`/inert objects. Because the stub returns
-before the real Intents implementation runs, the entitlement assertion is
-never reached and no exception is thrown.
+**Block the whole framework.**
+
+`BlockIntents.dylib` registers a dyld image-load callback. Whenever
+`Intents.framework` or `IntentsUI.framework` is loaded, it walks every class in
+that image and replaces **every method that belongs to those classes** with a
+safe no-op stub. The framework becomes an inert shell: any call the app makes
+into Intents returns `nil`/`NO`/`0`/`void`, and the entitlement assertion is
+never reached.
 
 - Implemented in [`BlockIntents.m`](BlockIntents.m).
-- Runtime only — we never link against `Intents`, and the stubs are injected
-  ephemerally, so compilation needs nothing but Foundation.
+- Runtime only — we never link against `Intents`.
+- Essential NSObject methods (`retain`, `release`, `alloc`, `class`, `isKindOfClass:`,
+  etc.) are intentionally left alone so the runtime stays healthy.
 
 ## How it is built
 
@@ -72,10 +72,7 @@ GitHub Actions runner does not reliably provide, so it is left out by default.
    select the dylib, then tap **Sign**.
 3. Open the target app's settings (long-press the app), set its **Tweak
    Folder** to the folder you just created.
-4. Launch the app. The SiriKit crash should be gone.
-
-If another class starts throwing a similar entitlement exception, add the new
-class name / selector to the constructor in `BlockIntents.m` and rebuild.
+4. Launch the app. Every Intents/SiriKit call is now a no-op.
 
 ## License
 
