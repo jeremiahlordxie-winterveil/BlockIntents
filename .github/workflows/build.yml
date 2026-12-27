@@ -8,8 +8,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14       # macOS 14 + Xcode (current iOS SDK preinstalled)
-    # Larger runners need GitHub Pro; keep the free macOS-14 runner by default.
+    runs-on: macos-15      # macOS 15 + Xcode (current iOS SDK preinstalled)
+    # Larger runners needGitHub Pro; keep the free macOS-15 runner by default.
     # runs-on: [ self-hosted ]  # optional, if you'd rather use your own Mac
 
     steps:
